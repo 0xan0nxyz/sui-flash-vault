@@ -1,9 +1,9 @@
 #[test_only]
 module sui_flash_vault::vault_tests;
 
+use std::unit_test::destroy;
 use sui::coin;
 use sui::test_scenario::{Self as ts};
-use sui::test_utils;
 use sui_flash_vault::vault::{Self, Vault, LPToken};
 
 // Dummy coin type for all tests
@@ -99,7 +99,7 @@ fun test_withdraw_returns_full_deposit() {
         assert!(vault::reserves(&vault) == 0);
         assert!(vault::total_shares(&vault) == 0);
 
-        test_utils::destroy(coin);
+        destroy(coin);
         ts::return_shared(vault);
     };
 
@@ -132,8 +132,7 @@ fun test_flash_loan_fee_paid() {
         assert!(borrowed.value() == 100_000);
 
         // fee = ceil(100_000 * 30 / 10000) = 300
-        let fee = mint(300, &mut scenario);
-        borrowed.join(fee);
+        borrowed.join(mint(300, &mut scenario));
         vault::repay(&mut vault, borrowed, loan);
 
         // Vault restored + fee accrued
@@ -158,7 +157,7 @@ fun test_fee_accrues_to_lp() {
         ts::return_shared(vault);
     };
 
-    // Full borrow: 1_000_000. fee = ceil(1_000_000 * 30 / 10000) = 3000
+    // Full borrow: 1_000_000, fee = ceil(1_000_000 * 30 / 10000) = 3000
     scenario.next_tx(@0xB);
     {
         let mut vault = scenario.take_shared<Vault<USDC>>();
@@ -176,7 +175,7 @@ fun test_fee_accrues_to_lp() {
         let coin = vault::withdraw(&mut vault, lp, scenario.ctx());
 
         assert!(coin.value() == 1_003_000);
-        test_utils::destroy(coin);
+        destroy(coin);
         ts::return_shared(vault);
     };
 
@@ -206,7 +205,7 @@ fun test_multiple_lps_share_fees() {
         ts::return_shared(vault);
     };
 
-    // Flash loan: borrow 300_000, fee = 3000
+    // Flash loan: borrow 300_000, fee = ceil(300_000 * 100 / 10000) = 3000
     scenario.next_tx(@0xC);
     {
         let mut vault = scenario.take_shared<Vault<USDC>>();
@@ -216,17 +215,16 @@ fun test_multiple_lps_share_fees() {
         ts::return_shared(vault);
     };
 
-    // Alice had 1_000_000 / 1_500_000 = 66.67% of shares
-    // Her portion of 3000 fee ~ 2000
+    // Alice had 1_000_000 / 1_500_000 shares
+    // 1_000_000 * 1_503_000 / 1_500_000 = 1_002_000
     scenario.next_tx(@0xA);
     {
         let mut vault = scenario.take_shared<Vault<USDC>>();
         let lp = scenario.take_from_sender<LPToken<USDC>>();
         let coin = vault::withdraw(&mut vault, lp, scenario.ctx());
 
-        // 1_000_000 shares * 1_503_000 reserves / 1_500_000 total_shares = 1_002_000
         assert!(coin.value() == 1_002_000);
-        test_utils::destroy(coin);
+        destroy(coin);
         ts::return_shared(vault);
     };
 
@@ -244,7 +242,8 @@ fun test_repay_without_fee_aborts() {
     scenario.next_tx(@0xA);
     {
         let mut vault = scenario.take_shared<Vault<USDC>>();
-        vault::deposit(&mut vault, mint(1_000_000, &mut scenario), scenario.ctx());
+        let lp = vault::deposit(&mut vault, mint(1_000_000, &mut scenario), scenario.ctx());
+        transfer::public_transfer(lp, @0xA);
         ts::return_shared(vault);
     };
 
@@ -252,7 +251,7 @@ fun test_repay_without_fee_aborts() {
     {
         let mut vault = scenario.take_shared<Vault<USDC>>();
         let (borrowed, loan) = vault::borrow(&mut vault, 100_000, scenario.ctx());
-        // Return exact principal with no fee -- should abort
+        // Return exact principal with no fee -- aborts here
         vault::repay(&mut vault, borrowed, loan);
         ts::return_shared(vault);
     };
@@ -269,8 +268,11 @@ fun test_borrow_exceeds_reserves_aborts() {
     scenario.next_tx(@0xA);
     {
         let mut vault = scenario.take_shared<Vault<USDC>>();
-        vault::deposit(&mut vault, mint(500, &mut scenario), scenario.ctx());
-        let (_coin, _loan) = vault::borrow(&mut vault, 1_000, scenario.ctx());
+        let lp = vault::deposit(&mut vault, mint(500, &mut scenario), scenario.ctx());
+        transfer::public_transfer(lp, @0xA);
+        // borrow aborts here -- lines below never execute
+        let (coin, loan) = vault::borrow(&mut vault, 1_000, scenario.ctx());
+        vault::repay(&mut vault, coin, loan); // consume non-drop types (unreachable)
         ts::return_shared(vault);
     };
 
@@ -294,7 +296,9 @@ fun test_zero_deposit_aborts() {
     scenario.next_tx(@0xA);
     {
         let mut vault = scenario.take_shared<Vault<USDC>>();
-        let _lp = vault::deposit(&mut vault, mint(0, &mut scenario), scenario.ctx());
+        // aborts here -- transfer below never executes
+        let lp = vault::deposit(&mut vault, mint(0, &mut scenario), scenario.ctx());
+        transfer::public_transfer(lp, @0xA); // consume non-drop type (unreachable)
         ts::return_shared(vault);
     };
 
@@ -310,8 +314,11 @@ fun test_zero_borrow_aborts() {
     scenario.next_tx(@0xA);
     {
         let mut vault = scenario.take_shared<Vault<USDC>>();
-        vault::deposit(&mut vault, mint(1_000_000, &mut scenario), scenario.ctx());
-        let (_coin, _loan) = vault::borrow(&mut vault, 0, scenario.ctx());
+        let lp = vault::deposit(&mut vault, mint(1_000_000, &mut scenario), scenario.ctx());
+        transfer::public_transfer(lp, @0xA);
+        // aborts here -- lines below never execute
+        let (coin, loan) = vault::borrow(&mut vault, 0, scenario.ctx());
+        vault::repay(&mut vault, coin, loan); // consume non-drop types (unreachable)
         ts::return_shared(vault);
     };
 

@@ -16,7 +16,7 @@
 module sui_flash_vault::vault;
 
 use sui::balance::{Self, Balance};
-use sui::coin::{Self, Coin};
+use sui::coin::Coin;
 
 // ---- Error codes ----
 
