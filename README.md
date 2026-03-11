@@ -1,6 +1,6 @@
 # sui-flash-vault
 
-A minimal, single-asset flash loan vault written in Sui Move (2024 edition).
+A minimal, single-asset flash loan vault written in Sui Move.
 
 LPs deposit tokens and earn a pro-rata share of flash loan fees. Borrowers get
 uncollateralized access to the full vault liquidity within a single transaction.
